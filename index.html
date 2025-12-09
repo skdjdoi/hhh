@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>모바일 테트리스 (단일 파일)</title>
+    
+    <style>
+        :root {
+            --board-width: 10;
+            --board-height: 20;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: flex-start; 
+            min-height: 100vh;
+            margin: 0;
+            padding: 10px;
+            background-color: #222;
+            color: white;
+            font-family: sans-serif;
+            user-select: none;
+            touch-action: manipulation;
+        }
+
+        #game-container {
+            width: 95%;
+            max-width: 450px; 
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* 정보 표시 영역 */
+        #info {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            width: 100%;
+            margin-bottom: 15px;
+        }
+
+        #next-block {
+            width: 80px; 
+            height: 40px; 
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(2, 1fr);
+            background-color: #111;
+            border: 2px solid #555;
+            margin-top: 5px;
+        }
+
+        /* 게임 보드 스타일 */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(var(--board-width), 1fr);
+            grid-template-rows: repeat(var(--board-height), 1fr);
+            width: 100%;
+            aspect-ratio: 10 / 20;
+            border: 5px solid #fff;
+            background-color: #000;
+        }
+
+        .cell {
+            border: 1px solid #333;
+            box-sizing: border-box;
+        }
+
+        /* --- 모바일 터치 컨트롤 스타일 --- */
+        #controls {
+            width: 100%;
+            margin-top: 20px;
+            padding: 10px 0;
+        }
+
+        #controls .row {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 10px;
+        }
+
+        .directional-controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+        }
+
+        #controls button {
+            height: 60px;
+            font-size: 24px;
+            font-weight: bold;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent; 
+            touch-action: manipulation;
+        }
+
+        /* 버튼 색상 및 크기 조정 */
+        #rotate-button { background-color: #2196F3; width: 100%; max-width: 150px; }
+        #left-button, #right-button, #down-button { background-color: #FF9800; }
+        #drop-button { background-color: #F44336; width: 100%; max-width: 150px; }
+
+        /* 블록 색상 정의 */
+        .T { background-color: purple; }
+        .J { background-color: blue; }
+        .Z { background-color: red; }
+        .O { background-color: yellow; }
+        .S { background-color: green; }
+        .L { background-color: orange; }
+        .I { background-color: cyan; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <h1>모바일 테트리스</h1>
+        
+        <div id="info">
+            <p>SCORE: <span id="score">0</span></p>
+            <div id="next-block-display">
+                <p>NEXT:</p>
+                <div id="next-block"></div> 
+            </div>
+            <button id="start-button">START</button>
+        </div>
+
+        <div id="game-board"></div>
+        
+        <div id="controls">
+            <div class="row">
+                <button id="rotate-button">↻</button>
+            </div>
+            <div class="row directional-controls">
+                <button id="left-button">←</button>
+                <button id="down-button">↓</button>
+                <button id="right-button">→</button>
+            </div>
+            <div class="row">
+                <button id="drop-button">DROP</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const BOARD_WIDTH = 10;
+        const BOARD_HEIGHT = 20;
+        const board = []; 
+        const boardElement = document.getElementById('game-board');
+        const scoreElement = document.getElementById('score');
+        const startButton = document.getElementById('start-button');
+        const nextBlockElement = document.getElementById('next-block');
+
+        let currentPiece = null;
+        let currentX = 0;
+        let currentY = 0;
+        let score = 0;
+        let gameLoopInterval;
+        let gameSpeed = 1000; 
+        let isGameOver = true;
+        let nextPieceType = getRandomPieceType();
+
+        // 2. 테트리미노 모양 정의 (일부 회전 포함)
+        const T_PIECES = {
+            'I': [
+                [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
+                [[0, 0, 1, 0], [0, 0, 1, 0], [0, 0, 1, 0], [0, 0, 1, 0]]
+            ],
+            'J': [
+                [[1, 0, 0], [1, 1, 1], [0, 0, 0]],
+                [[0, 1, 1], [0, 1, 0], [0, 1, 0]],
+                [[0, 0, 0], [1, 1, 1], [0, 0, 1]],
+                [[0, 1, 0], [0, 1, 0], [1, 1, 0]]
+            ],
+            'L': [
+                [[0, 0, 1], [1, 1, 1], [0, 0, 0]],
+                [[0, 1, 0], [0, 1, 0], [0, 1, 1]],
+                [[0, 0, 0], [1, 1, 1], [1, 0, 0]],
+                [[1, 1, 0], [0, 1, 0], [0, 1, 0]]
+            ],
+            'O': [
+                [[1, 1], [1, 1]]
+            ],
+            'S': [
+                [[0, 1, 1], [1, 1, 0], [0, 0, 0]],
+                [[1, 0, 0], [1, 1, 0], [0, 1, 0]]
+            ],
+            'T': [
+                [[0, 1, 0], [1, 1, 1], [0, 0, 0]],
+                [[0, 1, 0], [0, 1, 1], [0, 1, 0]],
+                [[0, 0, 0], [1, 1, 1], [0, 1, 0]],
+                [[0, 1, 0], [1, 1, 0], [0, 1, 0]]
+            ],
+            'Z': [
+                [[1, 1, 0], [0, 1, 1], [0, 0, 0]],
+                [[0, 0, 1], [0, 1, 1], [0, 1, 0]]
+            ]
+        };
+
+        function getRandomPieceType() {
+            const types = Object.keys(T_PIECES);
+            return types[Math.floor(Math.random() * types.length)];
+        }
+
+        // 3. 보드 및 블록 렌더링
+        function initBoard() {
+            for (let r = 0; r < BOARD_HEIGHT; r++) {
+                board[r] = new Array(BOARD_WIDTH).fill(0); 
+            }
+            drawBoard();
+        }
+
+        function drawBoard() {
+            boardElement.innerHTML = '';
+            // 배경 (고정된 블록) 그리기
+            for (let r = 0; r < BOARD_HEIGHT; r++) {
+                for (let c = 0; c < BOARD_WIDTH; c++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('cell');
+                    if (board[r][c] !== 0) {
+                        cell.classList.add(board[r][c]); // 블록 타입(색상)
+                    }
+                    boardElement.appendChild(cell);
+                }
+            }
+            // 현재 움직이는 블록 그리기
+            if (currentPiece) {
+                drawPiece(currentPiece.shape, currentX, currentY, currentPiece.type);
+            }
+        }
+
+        function drawPiece(piece, startX, startY, type) {
+            for (let r = 0; r < piece.length; r++) {
+                for (let c = 0; c < piece[r].length; c++) {
+                    if (piece[r][c] === 1) {
+                        const boardRow = startY + r;
+                        const boardCol = startX + c;
+                        
+                        if (boardRow >= 0 && boardRow < BOARD_HEIGHT && boardCol >= 0 && boardCol < BOARD_WIDTH) {
+                            const index = boardRow * BOARD_WIDTH + boardCol;
+                            boardElement.children[index].classList.add(type);
+                        }
+                    }
+                }
+            }
+        }
+
+        function drawNextBlock() {
+            nextBlockElement.innerHTML = '';
+            const shapes = T_PIECES[nextPieceType];
+            const nextShape = shapes[0];
+            
+            const rows = nextShape.length;
+            const cols = nextShape[0].length;
+            
+            // 다음 블록 패널 크기 조정 (O 블록이 2x2이므로 유연하게)
+            nextBlockElement.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            nextBlockElement.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+            nextBlockElement.style.width = `${cols * 20}px`;
+            nextBlockElement.style.height = `${rows * 20}px`;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const cell = document.createElement('div');
+                    if (nextShape[r][c] === 1) {
+                        cell.classList.add(nextPieceType); 
+                    }
+                    cell.style.border = '1px solid #777';
+                    cell.classList.add('cell');
+                    nextBlockElement.appendChild(cell);
+                }
+            }
+        }
+
+
+        // 4. 충돌 및 이동 로직
+        function isValidMove(piece, newX, newY) {
+            for (let r = 0; r < piece.length; r++) {
+                for (let c = 0; c < piece[r].length; c++) {
+                    if (piece[r][c] === 1) {
+                        const boardRow = newY + r;
+                        const boardCol = newX + c;
+
+                        // 1. 경계 체크
+                        if (boardCol < 0 || boardCol >= BOARD_WIDTH || boardRow >= BOARD_HEIGHT) {
+                            return false;
+                        }
+                        // 2. 다른 블록과의 충돌 체크
+                        if (boardRow >= 0 && board[boardRow][boardCol] !== 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        function movePiece(dx = 0, dy = 0) {
+            if (isGameOver || !currentPiece) return false;
+
+            const newX = currentX + dx;
+            const newY = currentY + dy;
+
+            if (isValidMove(currentPiece.shape, newX, newY)) {
+                currentX = newX;
+                currentY = newY;
+                drawBoard();
+                return true;
+            } else if (dy === 1) { // 아래로 이동 시 충돌 발생 = 블록 고정
+                lockPiece();
+                return false;
+            }
+            return false;
+        }
+
+        function rotatePiece() {
+            if (isGameOver || !currentPiece) return;
+            
+            const shapes = T_PIECES[currentPiece.type];
+            const nextRotationIndex = (currentPiece.rotation + 1) % shapes.length;
+            const newShape = shapes[nextRotationIndex];
+            
+            if (isValidMove(newShape, currentX, currentY)) {
+                currentPiece.shape = newShape;
+                currentPiece.rotation = nextRotationIndex;
+                drawBoard();
+            }
+        }
+
+        function dropPiece() {
+            if (isGameOver || !currentPiece) return;
+            while (movePiece(0, 1)); // 충돌할 때까지 아래로 이동
+        }
+
+        // 5. 게임 흐름 제어
+        function spawnPiece() {
+            const type = nextPieceType;
+            nextPieceType = getRandomPieceType();
+
+            currentPiece = {
+                shape: T_PIECES[type][0], 
+                type: type,
+                rotation: 0
+            };
+            currentX = Math.floor(BOARD_WIDTH / 2) - Math.floor(currentPiece.shape[0].length / 2);
+            currentY = 0;
+
+            // 게임 오버 체크
+            if (!isValidMove(currentPiece.shape, currentX, currentY)) {
+                gameOver();
+                return;
+            }
+            drawBoard();
+            drawNextBlock();
+        }
+
+        function lockPiece() {
+            // 현재 블록을 board 배열에 영구적으로 고정
+            for (let r = 0; r < currentPiece.shape.length; r++) {
+                for (let c = 0; c < currentPiece.shape[r].length; c++) {
+                    if (currentPiece.shape[r][c] === 1) {
+                        const boardRow = currentY + r;
+                        const boardCol = currentX + c;
+                        if (boardRow >= 0) {
+                            board[boardRow][boardCol] = currentPiece.type;
+                        }
+                    }
+                }
+            }
+            currentPiece = null;
+            
+            clearLines();
+            spawnPiece();
+        }
+
+        function clearLines() {
+            let linesCleared = 0;
+            for (let r = BOARD_HEIGHT - 1; r >= 0; r--) {
+                if (board[r].every(cell => cell !== 0)) {
+                    board.splice(r, 1);
+                    board.unshift(new Array(BOARD_WIDTH).fill(0));
+                    linesCleared++;
+                    r++;
+                }
+            }
+            if (linesCleared > 0) {
+                updateScore(linesCleared);
+                drawBoard();
+            }
+        }
+
+        function updateScore(lines) {
+            const points = [0, 100, 300, 500, 800]; 
+            score += points[lines];
+            scoreElement.textContent = score;
+        }
+
+        function gameLoop() {
+            if (isGameOver) return;
+            movePiece(0, 1);
+        }
+
+        function startGame() {
+            if (!isGameOver) return; 
+
+            isGameOver = false;
+            score = 0;
+            scoreElement.textContent = 0;
+            startButton.textContent = 'Restart';
+            initBoard();
+            
+            nextPieceType = getRandomPieceType();
+            
+            spawnPiece(); 
+            
+            clearInterval(gameLoopInterval);
+            gameLoopInterval = setInterval(gameLoop, gameSpeed);
+        }
+
+        function gameOver() {
+            isGameOver = true;
+            clearInterval(gameLoopInterval);
+            alert('Game Over! Your Score: ' + score);
+            startButton.textContent = 'Start New Game';
+        }
+
+        // 6. 모바일 이벤트 연결
+        document.getElementById('start-button').addEventListener('click', startGame);
+        document.getElementById('left-button').addEventListener('click', () => movePiece(-1, 0)); 
+        document.getElementById('right-button').addEventListener('click', () => movePiece(1, 0));
+        document.getElementById('rotate-button').addEventListener('click', rotatePiece); 
+        document.getElementById('down-button').addEventListener('click', () => movePiece(0, 1)); 
+        document.getElementById('drop-button').addEventListener('click', dropPiece);
+
+        // 초기화
+        initBoard();
+        drawNextBlock();
+    </script>
+</body>
+</html>
